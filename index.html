@@ -211,8 +211,7 @@
   </div>
 
   <footer>&copy; 2026 FGH life. Todos los derechos reservados.</footer>
-
-  <script>
+    <script>
     const ADMIN_PIN = "2012";
     let isAdmin = false;
 
@@ -257,7 +256,6 @@
     }
 
     function loginGoogle() {
-      // Simulación de Auth Google
       const mockEmail = prompt("Ingresa tu correo de Google (Simulación):", "usuario@gmail.com");
       if(mockEmail) processLogin(mockEmail);
     }
@@ -636,7 +634,6 @@
             </div>
           `).join('');
 
-        // LÓGICA DE BOTONES SEGÚN SI ES LA FINAL O NO
         let voteButtonsHTML = '';
         if (isFinal) {
           voteButtonsHTML = `
