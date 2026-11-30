@@ -1,455 +1,54 @@
-  <script>
-    let db = JSON.parse(localStorage.getItem('fgh_db_v2')) || {
-      currentUser: null, competitions: [], settings: { themeColor: '#ff6b00', bgDark: '#0f1216' }
-    };
-    let currentView = null;
-    let activeComp = null;
-
-    function saveDB() {
-      localStorage.setItem('fgh_db_v2', JSON.stringify(db));
-      renderSidebar();
-      renderContent();
-    }
-
-    function closeModal(id) { document.getElementById(id).classList.remove('active'); }
-
-    window.onload = () => {
-      if (!db.currentUser) document.getElementById('login-modal').classList.add('active');
-      else {
-        document.getElementById('current-user-display').innerText = db.currentUser;
-        if(db.competitions.length > 0) switchMainTab(db.competitions[0].id);
-        renderSidebar();
-      }
-    };
-
-    function login() {
-      const name = document.getElementById('login-username').value.trim();
-      if (!name) return;
-      db.currentUser = name;
-      closeModal('login-modal');
-      document.getElementById('current-user-display').innerText = name;
-      saveDB();
-    }
-
-    function switchMainTab(id) {
-      currentView = id;
-      activeComp = db.competitions.find(c => c.id === id) || null;
-      renderSidebar();
-      renderContent();
-    }
-
-    function renderSidebar() {
-      const list = document.getElementById('comp-list');
-      list.innerHTML = '';
-      db.competitions.forEach(c => {
-        list.innerHTML += `<li class="nav-item ${currentView === c.id ? 'active' : ''}" onclick="switchMainTab(${c.id})">${c.name}</li>`;
-      });
-    }
-
-    function saveNewCompetition() {
-      const name = document.getElementById('nc-name').value.trim();
-      if(!name) return;
-      const newComp = {
-        id: Date.now(), name, mode: document.getElementById('nc-mode').value,
-        format: document.getElementById('nc-format').value,
-        finalists: parseInt(document.getElementById('nc-finalists').value),
-        leaders: document.getElementById('nc-leaders').value === 'Si',
-        participants: [], challenges: [], votesLog: [], teams: []
-      };
-      db.competitions.push(newComp);
-      closeModal('new-comp-modal');
-      switchMainTab(newComp.id);
-    }
-
-    function deleteCompetition(id) {
-      if(!confirm("¿Seguro que quieres borrar TODA la competencia?")) return;
-      db.competitions = db.competitions.filter(c => c.id !== id);
-      activeComp = null; currentView = null;
-      saveDB();
-    }
-
-    // --- PARTICIPANTES Y EQUIPOS ---
-    function openTeamModal() { document.getElementById('team-modal').classList.add('active'); }
-
-    function generateTeamInputs() {
-      const count = document.getElementById('team-count').value;
-      let html = '<label class="menu-label">Nombres de los equipos</label>';
-      for(let i=1; i<=count; i++) html += `<input type="text" id="t-name-${i}" placeholder="Equipo ${i}" value="Equipo ${i}">`;
-      document.getElementById('team-names-container').innerHTML = html;
-      document.getElementById('btn-save-teams').style.display = 'block';
-    }
-
-    function saveTeams() {
-      const count = document.getElementById('team-count').value;
-      activeComp.teams = [];
-      for(let i=1; i<=count; i++) {
-        activeComp.teams.push({ id: i, name: document.getElementById(`t-name-${i}`).value });
-      }
-      closeModal('team-modal');
-      saveDB();
-    }
-
-    function addParticipantToComp() {
-      let name = "";
-      let teamId = null;
-
-      if (activeComp.format === 'Equipos') {
-        if (!activeComp.teams || activeComp.teams.length === 0) return alert("Primero debes Configurar los Equipos.");
-        let teamOpts = activeComp.teams.map(t => `${t.id}: ${t.name}`).join("\n");
-        let t = prompt(`¿A qué equipo pertenece?\n${teamOpts}`);
-        teamId = parseInt(t);
-        if(!activeComp.teams.find(x => x.id === teamId)) return alert("Equipo inválido.");
-      }
-
-      if (activeComp.format === 'Duos') {
-        const n1 = prompt("Nombre del Integrante 1:");
-        const n2 = prompt("Nombre del Integrante 2:");
-        if (!n1 || !n2) return;
-        name = `${n1} & ${n2}`;
-      } else {
-        name = prompt("Nombre del participante:");
-        if (!name) return;
-      }
-
-      const newId = Math.floor(Math.random() * 900) + 100;
-      activeComp.participants.push({ 
-        id: newId, name, teamId, status: 'A salvo', hasDoubleVote: false, isLeader: false 
-      });
-      saveDB();
-    }
-
-    function toggleStatus(id, prop, val) {
-      const p = activeComp.participants.find(x => x.id === id);
-      p[prop] = val !== undefined ? val : !p[prop];
-      saveDB();
-    }
-
-    // --- SISTEMA DE VOTACIÓN EN CAJA ---
-    function directVote(voterId) {
-      const voter = activeComp.participants.find(p => p.id === voterId);
-      const selectElement = document.getElementById(`vote-target-${voterId}`);
-      if(!selectElement) return;
-      
-      const targetId = parseInt(selectElement.value);
-      const target = activeComp.participants.find(p => p.id === targetId);
-
-      if (voterId === targetId) return alert("No puede votarse a sí mismo.");
-      
-      let weight = voter.hasDoubleVote ? 2 : 1;
-      activeComp.votesLog.push({ type: 'Eliminación', voter: voter.name, target: target.name, targetId: target.id, weight });
-      alert(`Voto de ${voter.name} para ${target.name} registrado.`);
-      saveDB();
-    }
-
-    // --- LIDERAZGO ---
-    function leaderSave() {
-      const leader = activeComp.participants.find(p => p.isLeader);
-      if(!leader) return alert("No hay un líder asignado. Marca a alguien con la corona (👑).");
-      const targetId = parseInt(document.getElementById('leader-save-select').value);
-      if(!targetId) return;
-      toggleStatus(targetId, 'status', 'A salvo');
-      alert(`${leader.name} (Líder) ha salvado a alguien.`);
-    }
-
-    // --- AUTO ELIMINACIÓN MATEMÁTICA ---
-    function autoEliminate() {
-      const nominees = activeComp.participants.filter(p => p.status === 'En riesgo');
-      if (nominees.length === 0) return alert("No hay nadie 'En riesgo'.");
-
-      let voteCounts = {};
-      nominees.forEach(n => voteCounts[n.id] = { name: n.name, votes: 0, ref: n });
-
-      const elimVotes = activeComp.votesLog.filter(v => v.type === 'Eliminación');
-      elimVotes.forEach(v => {
-        if (voteCounts[v.targetId]) voteCounts[v.targetId].votes += v.weight;
-      });
-
-      let maxVotes = -1;
-      let eliminatedCandidates = [];
-
-      for(let key in voteCounts) {
-        if(voteCounts[key].votes > maxVotes) {
-          maxVotes = voteCounts[key].votes;
-          eliminatedCandidates = [voteCounts[key]];
-        } else if (voteCounts[key].votes === maxVotes) {
-          eliminatedCandidates.push(voteCounts[key]);
-        }
-      }
-
-      if(eliminatedCandidates.length === 0 || maxVotes === 0) return alert("Nadie en riesgo ha recibido votos aún.");
-
-      let victim = eliminatedCandidates[0].ref;
-
-      // Desempate manual si hay más de 1
-      if(eliminatedCandidates.length > 1) {
-        const names = eliminatedCandidates.map(c => c.name).join(" y ");
-        const tieBreaker = prompt(`¡EMPATE con ${maxVotes} votos entre: ${names}!\nEscribe el nombre del que debe ser eliminado:`).toLowerCase();
-        victim = eliminatedCandidates.find(c => c.name.toLowerCase().includes(tieBreaker))?.ref;
-        if(!victim) return alert("Cancelado o nombre inválido.");
-      }
-
-      executeElimination(victim, maxVotes);
-    }
-
-    function executeElimination(victim, votes) {
-      const totalInitial = activeComp.participants.length;
-      const alreadyEliminated = activeComp.participants.filter(p => p.status === 'Eliminado').length;
-      victim.status = 'Eliminado';
-      victim.elimData = { rank: totalInitial - alreadyEliminated, votes: votes || "Automático" };
-      activeComp.participants.forEach(p => { p.hasDoubleVote = false; p.isLeader = false; });
-      alert(`¡${victim.name} ha sido ELIMINADO/A!`);
-      saveDB();
-    }
-
-    // --- DESAFÍOS Y RETOS ---
-    function openChallengeModal() {
-      document.getElementById('chal-title').value = '';
-      document.getElementById('chal-type').value = 'Normal';
-      
-      const activeParts = activeComp.participants.filter(p => p.status !== 'Eliminado');
-      
-      let checks = activeParts.map(p => `
-        <label class="checkbox-item">
-          <input type="checkbox" class="chal-risk-check" value="${p.id}" data-name="${p.name}"> ${p.name}
-        </label>
-      `).join('');
-      document.getElementById('chal-checkboxes').innerHTML = checks;
-
-      const carreraArea = document.getElementById('chal-carrera-area');
-      const dangerArea = document.getElementById('chal-danger-area');
-      
-      if(activeComp.mode === 'Carrera') {
-        carreraArea.style.display = 'block';
-        dangerArea.style.display = 'none'; // En carrera no hay riesgo, hay eliminación directa
-        document.getElementById('chal-loser-select').innerHTML = activeParts.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
-      } else {
-        carreraArea.style.display = 'none';
-        dangerArea.style.display = 'block';
-      }
-
-      updateChallengeForm();
-      document.getElementById('challenge-modal').classList.add('active');
-    }
-
-    function updateChallengeForm() {
-      const type = document.getElementById('chal-type').value;
-      const area = document.getElementById('chal-dynamic-area');
-      const activeParts = activeComp.participants.filter(p => p.status !== 'Eliminado');
-      
-      if(type === 'Normal') area.innerHTML = '<p style="color:var(--text-muted); font-size:0.85rem;">Desafío estándar.</p>';
-      else if(type === 'Partes') {
-        area.innerHTML = `
-          <label class="menu-label">Nombres de las 3 fases (Partes)</label>
-          <input type="text" id="part-1" placeholder="Fase 1 (Ej: Obstáculos)">
-          <input type="text" id="part-2" placeholder="Fase 2 (Ej: Rompecabezas)">
-          <input type="text" id="part-3" placeholder="Fase 3 (Ej: Sprint final)">
-        `;
-      } else if(type === 'Tabla') {
-        let rows = '';
-        for(let i=1; i<=Math.min(10, activeParts.length); i++) {
-          rows += `
-            <div style="display:flex; gap:10px; margin-bottom:5px;">
-              <select class="tbl-part" style="flex:2;">${activeParts.map(p=>`<option value="${p.name}">${p.name}</option>`).join('')}</select>
-              <input type="number" class="tbl-pts" placeholder="Pts" style="flex:1;">
-            </div>`;
-        }
-        area.innerHTML = `<label class="menu-label">Puntos del Desafío</label><div id="tabla-builder">${rows}</div>`;
-      }
-    }
-
-    function saveChallenge() {
-      const title = document.getElementById('chal-title').value;
-      if(!title) return alert("Ponle un título al desafío");
-      const type = document.getElementById('chal-type').value;
-
-      let challengeData = { id: Date.now(), title, type, details: '', tableData: [] };
-
-      if(type === 'Partes') {
-        challengeData.details = `Fase 1: ${document.getElementById('part-1').value} | Fase 2: ${document.getElementById('part-2').value} | Fase 3: ${document.getElementById('part-3').value}`;
-      } else if(type === 'Tabla') {
-        const partSelects = document.querySelectorAll('.tbl-part');
-        const ptInputs = document.querySelectorAll('.tbl-pts');
-        partSelects.forEach((sel, idx) => {
-          if(ptInputs[idx].value) challengeData.tableData.push({ name: sel.value, pts: ptInputs[idx].value });
-        });
-        challengeData.tableData.sort((a,b) => b.pts - a.pts);
-      }
-
-      // Procesar peligros
-      if(activeComp.mode !== 'Carrera') {
-        let risks = [];
-        document.querySelectorAll('.chal-risk-check:checked').forEach(chk => {
-          risks.push(chk.dataset.name);
-          toggleStatus(parseInt(chk.value), 'status', 'En riesgo');
-        });
-        challengeData.bottom = risks.length > 0 ? risks.join(", ") : "Ninguno";
-      }
-
-      activeComp.challenges.unshift(challengeData);
-      closeModal('challenge-modal');
-
-      // Carrera -> Eliminación directa
-      if(activeComp.mode === 'Carrera') {
-        const loserId = parseInt(document.getElementById('chal-loser-select').value);
-        const loser = activeComp.participants.find(p=>p.id===loserId);
-        executeElimination(loser, "Último en Desafío");
-      } else {
-        saveDB();
-      }
-    }
-
-    function addReto() {
-      const txt = prompt("Describe el Reto y quién lo ganó:");
-      if(txt) {
-        activeComp.challenges.unshift({ id: Date.now(), title: "Reto Especial", type: "Reto", details: txt });
-        saveDB();
-      }
-    }
-
-    function deleteChallenge(cId) {
-      if(confirm("¿Borrar este desafío/reto?")) {
-        activeComp.challenges = activeComp.challenges.filter(c => c.id !== cId);
-        saveDB();
-      }
-    }
-
-    // --- RENDERIZADO PRINCIPAL ---
-    function renderContent() {
-      const area = document.getElementById('dynamic-content');
-      if(!activeComp) { area.innerHTML = '<p>Selecciona o crea una competencia.</p>'; return; }
-
-      const activeParts = activeComp.participants.filter(p => p.status !== 'Eliminado');
-      const isCarrera = activeComp.mode === 'Carrera';
-
-      // --- HTML PARTICIPANTES (Agrupados por equipo si aplica) ---
-      let pListHTML = '';
-      if(activeComp.format === 'Equipos' && activeComp.teams.length > 0) {
-        activeComp.teams.forEach(team => {
-          const tMembers = activeParts.filter(p => p.teamId === team.id);
-          pListHTML += `<div class="team-group"><div class="team-title">${team.name}</div>`;
-          tMembers.forEach(p => pListHTML += buildParticipantRow(p, activeParts, isCarrera));
-          pListHTML += `</div>`;
-        });
-      } else {
-        activeParts.forEach(p => pListHTML += buildParticipantRow(p, activeParts, isCarrera));
-      }
-
-      // --- HTML LIDERAZGO ---
-      let leaderHTML = '';
-      if(activeComp.leaders) {
-        const risks = activeParts.filter(p=>p.status==='En riesgo');
-        leaderHTML = `
-          <div style="background:#2c1b3d; padding:12px; border-radius:6px; margin-top:10px; border:1px solid var(--leader);">
-            <h4 style="color:var(--leader); margin-bottom:8px;">👑 Acción del Líder</h4>
-            <div style="display:flex; gap:10px;">
-              <select id="leader-save-select" style="margin:0;">
-                ${risks.map(r=>`<option value="${r.id}">${r.name}</option>`).join('') || '<option value="">Nadie en riesgo</option>'}
-              </select>
-              <button class="action-btn" style="background:var(--leader);" onclick="leaderSave()">Salvar</button>
-            </div>
-          </div>`;
-      }
-
-      // --- HTML DESAFÍOS ---
-      let cList = activeComp.challenges.map(c => {
-        let extra = '';
-        if(c.type === 'Tabla' && c.tableData) {
-          extra = `<table class="points-table"><tr><th>Participante</th><th>Pts</th></tr>
-                   ${c.tableData.map(r=>`<tr><td>${r.name}</td><td>${r.pts}</td></tr>`).join('')}</table>`;
-        } else if(c.details) {
-          extra = `<p style="font-size:0.85rem; color:var(--text-muted); margin-top:5px;">${c.details}</p>`;
-        }
-        return `
-          <div class="challenge-card">
-            <button class="small-icon" style="position:absolute; top:10px; right:10px; background:transparent; color:var(--eliminated);" onclick="deleteChallenge(${c.id})">✖</button>
-            <b>${c.title}</b> <span class="badge badge-risk">${c.type}</span>
-            ${c.bottom ? `<p style="font-size:0.85rem; color:var(--risk); margin-top:5px;">⚠️ En Peligro: <b>${c.bottom}</b></p>` : ''}
-            ${extra}
-          </div>`;
-      }).join('');
-
-      // --- HTML ELIMINADOS ---
-      let elimList = activeComp.participants.filter(p => p.status === 'Eliminado')
-        .sort((a,b) => b.elimData.rank - a.elimData.rank)
-        .map(p => `
-          <div style="background:#0d1117; padding:10px; border-radius:6px; margin-bottom:8px; border-left:3px solid var(--eliminated);">
-            <b style="color:var(--eliminated);">${p.elimData.rank}º Puesto:</b> <b>${p.name}</b>
-            <span style="font-size:0.8rem; color:var(--text-muted); float:right;">(Votos: ${p.elimData.votes})</span>
-          </div>
-        `).join('');
-
-      area.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-          <h2 style="color:var(--accent);">🏆 ${activeComp.name}</h2>
-          <button class="btn-danger" style="width:auto;" onclick="deleteCompetition(${activeComp.id})">🗑️ Borrar Competencia</button>
-        </div>
-        <div class="grid">
-          
-          <div class="card">
-            <h3>👥 Participantes ${activeComp.format==='Equipos' ? `<button class="small-icon" style="float:right;" onclick="openTeamModal()">⚙️ Equipos</button>`:''}</h3>
-            <button class="action-btn" onclick="addParticipantToComp()" style="margin-bottom:10px; width:100%;">+ Agregar Participante</button>
-            ${pListHTML || '<p>No hay participantes.</p>'}
-          </div>
-
-          <div class="card">
-            <h3>🗳️ Sistema de Votación</h3>
-            ${!isCarrera ? `<button class="btn-danger" onclick="autoEliminate()" style="margin-bottom:10px;">⚡ Finalizar y Eliminar (Auto)</button>` 
-                         : `<p style="color:var(--risk); font-size:0.9rem; text-align:center;">🚫 Votación desactivada en Modo Carrera.</p>`}
-            ${leaderHTML}
-            
-            <h4 style="font-size:0.9rem; color:var(--text-muted); margin-top:20px; border-bottom:1px solid var(--border); padding-bottom:5px;">Log de Votos:</h4>
-            <div style="max-height: 200px; overflow-y: auto; margin-top:10px;">
-              ${activeComp.votesLog.map(v => `<div style="font-size:0.85rem; padding:4px 0; border-bottom:1px solid #222;"><b>${v.voter}</b> votó a <b>${v.target}</b></div>`).join('') || 'Sin votos'}
-            </div>
-          </div>
-
-          <div class="card">
-            <h3>🎯 Desafíos y Retos</h3>
-            <div style="display:flex; gap:10px; margin-bottom:15px;">
-              <button class="action-btn" onclick="openChallengeModal()" style="flex:1;">+ Hacer Desafío</button>
-              ${activeComp.mode === 'Estilo Lghej' ? `<button class="action-btn" style="background:#8e44ad; flex:1;" onclick="addReto()">+ Hacer Reto</button>` : ''}
-            </div>
-            ${cList || '<p>No hay desafíos.</p>'}
-          </div>
-
-          <div class="card">
-            <h3>💀 Orden de Eliminación</h3>
-            ${elimList || '<p>Nadie eliminado aún.</p>'}
-          </div>
-        </div>
-      `;
-    }
-
-    function buildParticipantRow(p, activeParts, isCarrera) {
-      let bClass = p.status === 'A salvo' ? 'badge-safe' : 'badge-risk';
-      let badges = `<span class="badge ${bClass}">${p.status}</span>`;
-      if(p.hasDoubleVote) badges += `<span class="badge badge-gold" style="margin-left:4px;">⭐ X2</span>`;
-      if(p.isLeader) badges += `<span class="badge badge-leader" style="margin-left:4px;">👑 LÍDER</span>`;
-      
-      let voteBox = isCarrera ? '' : `
-        <div class="vote-box">
-          <select id="vote-target-${p.id}">
-            <option value="">Votar a...</option>
-            ${activeParts.filter(x=>x.id!==p.id).map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}
-          </select>
-          <button class="small-icon" style="background:var(--accent); font-weight:bold;" onclick="directVote(${p.id})">Votar</button>
-        </div>`;
-
-      return `
-        <div class="participant-row">
-          <div class="participant-header">
-            <b>${p.name}</b>
-            <div>${badges}</div>
-          </div>
-          <div class="participant-actions">
-            <button class="small-icon" onclick="toggleStatus(${p.id}, 'status', 'A salvo')" title="A salvo">🛡️</button>
-            <button class="small-icon" onclick="toggleStatus(${p.id}, 'status', 'En riesgo')" title="En riesgo">⚠️</button>
-            ${activeComp.mode === 'Estilo Lghej' ? `<button class="small-icon" style="color:gold;" onclick="toggleStatus(${p.id}, 'hasDoubleVote')" title="Voto Doble">⭐</button>` : ''}
-            ${activeComp.leaders ? `<button class="small-icon" style="color:#e056fd;" onclick="toggleStatus(${p.id}, 'isLeader')" title="Hacer Líder">👑</button>` : ''}
-            <button class="small-icon" onclick="toggleStatus(${p.id}, 'status', 'Eliminado')" style="background:#c0392b;" title="Eliminar Manual">💀</button>
-            ${voteBox}
-          </div>
-        </div>`;
-    }
-  </script>
+const KEY='fgh_life_local_v1';
+let db=loadDB(),currentView=null,activeComp=null,editingComp=null;
+function loadDB(){try{let saved=JSON.parse(localStorage.getItem(KEY));if(saved)return saved;let legacy=JSON.parse(localStorage.getItem('fgh_db_v2'));if(legacy&&Array.isArray(legacy.competitions)){legacy.competitions.forEach(c=>{c.voteRound ||= [];c.participants ||= [];c.challenges ||= [];c.votesLog ||= [];c.teams ||= [];});return legacy}return{currentUser:null,competitions:[]}}catch{return{currentUser:null,competitions:[]}}}
+function saveDB(){localStorage.setItem(KEY,JSON.stringify(db));renderSidebar();renderContent();document.getElementById('saveStatus').textContent='Guardado localmente';}
+function openModal(id){document.getElementById(id).classList.add('open')}
+function closeModal(id){document.getElementById(id).classList.remove('open')}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function byId(id){return document.getElementById(id)}
+function ensureComp(c){c.participants ||= [];c.challenges ||= [];c.votesLog ||= [];c.voteRound ||= [];c.teams ||= [];c.finalists ||= 3}
+function init(){if(!db.currentUser)openModal('loginModal');else{byId('userDisplay').textContent=db.currentUser;byId('userSidebar').textContent='Usuario: '+db.currentUser;if(db.competitions.length){switchComp(db.competitions[0].id)}else renderContent()}renderSidebar()}
+window.addEventListener('load',init);
+byId('menuBtn').onclick=()=>byId('sidebar').classList.toggle('open');
+byId('closeSidebar').onclick=()=>byId('sidebar').classList.remove('open');
+function login(){let n=byId('loginName').value.trim();if(!n)return alert('Escribí un usuario.');db.currentUser=n;closeModal('loginModal');byId('userDisplay').textContent=n;byId('userSidebar').textContent='Usuario: '+n;saveDB()}
+function logout(){db.currentUser=null;saveDB();byId('loginName').value='';openModal('loginModal')}
+function renderSidebar(){let ul=byId('compList');ul.innerHTML='';db.competitions.forEach(c=>{let li=document.createElement('li');li.className='comp-item'+(currentView===c.id?' active':'');li.textContent=c.name;li.onclick=()=>switchComp(c.id);ul.appendChild(li)})}
+function switchComp(id){currentView=id;activeComp=db.competitions.find(c=>c.id===id)||null;if(activeComp)ensureComp(activeComp);byId('sidebar').classList.remove('open');renderSidebar();renderContent()}
+function createCompetition(){let name=byId('newName').value.trim();if(!name)return alert('Ingresá un nombre.');let c={id:Date.now(),name,mode:byId('newMode').value,format:byId('newFormat').value,finalists:+byId('newFinalists').value,leaders:byId('newLeaders').value==='true',participants:[],challenges:[],votesLog:[],voteRound:[],teams:[]};db.competitions.push(c);byId('newName').value='';closeModal('newCompModal');switchComp(c.id);saveDB()}
+function deleteCompetition(id){if(!confirm('¿Borrar la competencia y todos sus datos?'))return;db.competitions=db.competitions.filter(c=>c.id!==id);activeComp=null;currentView=null;saveDB();renderContent()}
+function editComp(){editingComp=activeComp;byId('editCompName').value=activeComp.name;openModal('editCompModal')}
+function saveCompEdit(){let n=byId('editCompName').value.trim();if(!n)return alert('El nombre no puede estar vacío.');editingComp.name=n;closeModal('editCompModal');saveDB()}
+function openTeams(){byId('teamCount').value=Math.max(2,activeComp.teams.length||2);byId('teamFields').innerHTML='';openModal('teamsModal')}
+function makeTeamFields(){let n=Math.min(10,Math.max(2,parseInt(byId('teamCount').value)||2));byId('teamCount').value=n;let html='<label>Nombres</label>';for(let i=1;i<=n;i++){let prev=activeComp.teams[i-1]?.name||('Equipo '+i);html+=`<input id="teamname${i}" maxlength="40" value="${esc(prev)}" placeholder="Equipo ${i}">`}byId('teamFields').innerHTML=html}
+function saveTeams(){let n=parseInt(byId('teamCount').value);if(!n||n<2||n>10)return alert('Elegí entre 2 y 10 equipos.');if(!byId('teamname1'))return alert('Primero definí los nombres.');activeComp.teams=Array.from({length:n},(_,i)=>({id:i+1,name:byId('teamname'+(i+1)).value.trim()||('Equipo '+(i+1))}));activeComp.participants.forEach(p=>{if(p.teamId&&!activeComp.teams.some(t=>t.id===p.teamId))p.teamId=null});closeModal('teamsModal');saveDB()}
+function addParticipant(){if(!activeComp)return;if(activeComp.format==='Equipos'&&!activeComp.teams.length)return alert('Configurá los equipos primero.');let name,teamId=null;if(activeComp.format==='Duos'){let a=prompt('Integrante 1:');if(!a?.trim())return;let b=prompt('Integrante 2:');if(!b?.trim())return;name=a.trim()+' & '+b.trim()}else{name=prompt('Nombre del participante:');if(!name?.trim())return;name=name.trim()}if(activeComp.format==='Equipos'){let list=activeComp.teams.map(t=>`${t.id}: ${t.name}`).join('\\n');let ans=prompt('Ingresá el número de equipo:\\n'+list);if(ans===null)return;teamId=Number(ans);if(!activeComp.teams.some(t=>t.id===teamId))return alert('Equipo inválido.')}let id=Date.now()+Math.floor(Math.random()*1000);activeComp.participants.push({id,name,teamId,status:'A salvo',hasDoubleVote:false,isLeader:false,elimData:null});saveDB()}
+function participant(id){return activeComp.participants.find(p=>p.id===id)}
+function changeParticipant(id,prop,val){let p=participant(id);if(!p)return;if(prop==='isLeader'&&val===true&&activeComp.participants.some(x=>x.isLeader&&x.id!==id)){if(!confirm('Ya hay un líder. ¿Reemplazarlo?'))return;activeComp.participants.forEach(x=>x.isLeader=false)}p[prop]=val===undefined?!p[prop]:val;if(prop==='status'&&val==='Eliminado')eliminate(p,'Manual');else saveDB()}
+function manualEliminate(id){let p=participant(id);if(!p||p.status==='Eliminado')return;if(!confirm('¿Eliminar manualmente a '+p.name+'?'))return;eliminate(p,'Manual')}
+function eliminate(p,votes){let total=activeComp.participants.length,already=activeComp.participants.filter(x=>x.status==='Eliminado').length;p.status='Eliminado';p.elimData={rank:Math.max(1,total-already),votes};activeComp.participants.forEach(x=>{x.hasDoubleVote=false;x.isLeader=false});saveDB()}
+function castVote(voterId){let voter=participant(voterId),sel=byId('voteTarget'+voterId);if(!voter||!sel)return;if(voter.status==='Eliminado')return alert('Este participante ya está eliminado.');let target=participant(Number(sel.value));if(!target)return alert('Elegí un objetivo.');if(target.id===voter.id)return alert('No puede votarse a sí mismo.');if(target.status==='Eliminado')return alert('No se puede votar a un eliminado.');if(activeComp.voteRound.some(v=>v.voterId===voter.id))return alert('Este participante ya votó en esta ronda.');let w=voter.hasDoubleVote?2:1;let vote={type:'Eliminación',voter:voter.name,voterId:voter.id,target:target.name,targetId:target.id,weight:w,at:new Date().toISOString()};activeComp.voteRound.push(vote);activeComp.votesLog.push(vote);alert('Voto registrado: '+voter.name+' → '+target.name+' ('+w+' voto'+(w===2?'s':'')+')');saveDB()}
+function leaderSave(){let leader=activeComp.participants.find(p=>p.isLeader);let id=Number(byId('leaderSelect').value),target=participant(id);if(!leader)return alert('Asigná un líder primero.');if(!target||target.status!=='En riesgo')return alert('Elegí a alguien en riesgo.');target.status='A salvo';activeComp.votesLog.push({type:'Salvación',leader:leader.name,target:target.name,at:new Date().toISOString()});saveDB()}
+function autoEliminate(){let nominees=activeComp.participants.filter(p=>p.status==='En riesgo');if(!nominees.length)return alert('No hay participantes en riesgo.');let counts=nominees.map(p=>({p,v:activeComp.voteRound.filter(v=>v.targetId===p.id).reduce((s,v)=>s+v.weight,0)}));let max=Math.max(...counts.map(x=>x.v));if(max===0)return alert('No hay votos registrados para los nominados.');let tied=counts.filter(x=>x.v===max);let victim=tied[0].p;if(tied.length>1){let choices=tied.map((x,i)=>`${i+1}. ${x.p.name} (${x.v} votos)`).join('\\n');let n=prompt('Empate. Escribí el número de quien será eliminado:\\n'+choices);if(n===null)return;victim=tied[Number(n)-1]?.p;if(!victim)return alert('Opción inválida.')}if(!confirm(`Eliminar a ${victim.name} con ${max} votos?`))return;activeComp.voteRound=[];eliminate(victim,max)}
+function openChallenge(){if(!activeComp)return;let alive=activeComp.participants.filter(p=>p.status!=='Eliminado');byId('challengeTitle').value='';byId('challengeType').value='Normal';byId('riskChecks').innerHTML=alive.map(p=>`<label class="check"><input type="checkbox" class="riskcheck" value="${p.id}"><span>${esc(p.name)}</span></label>`).join('');byId('raceLoser').innerHTML=alive.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');byId('raceArea').classList.toggle('hidden',activeComp.mode!=='Carrera');byId('challengeRiskArea').classList.toggle('hidden',activeComp.mode==='Carrera');challengeTypeChanged();openModal('challengeModal')}
+function challengeTypeChanged(){let type=byId('challengeType').value,alive=activeComp.participants.filter(p=>p.status!=='Eliminado'),area=byId('challengeDynamic');if(type==='Normal')area.innerHTML='<p class="muted">Desafío estándar.</p>';else if(type==='Partes')area.innerHTML='<label>Nombre de las fases</label><input id="phase1" placeholder="Fase 1"><input id="phase2" placeholder="Fase 2"><input id="phase3" placeholder="Fase 3">';else{let rows='';for(let i=0;i<Math.min(10,alive.length);i++)rows+=`<div class="row"><select class="tablePlayer">${alive.map(p=>`<option>${esc(p.name)}</option>`).join('')}</select><input class="tablePoints" type="number" placeholder="Puntos"></div>`;area.innerHTML='<label>Puntos (hasta 10 filas)</label>'+rows}}
+function saveChallenge(){let title=byId('challengeTitle').value.trim();if(!title)return alert('Poné un título.');let type=byId('challengeType').value,c={id:Date.now(),title,type,details:'',tableData:[],bottom:''};if(type==='Partes'){c.details=['phase1','phase2','phase3'].map((x,i)=>`Fase ${i+1}: ${byId(x)?.value||'—'}`).join(' | ')}if(type==='Tabla'){document.querySelectorAll('.tablePlayer').forEach((s,i)=>{let pts=document.querySelectorAll('.tablePoints')[i].value;if(pts!=='')c.tableData.push({name:s.value,pts:Number(pts)})});c.tableData.sort((a,b)=>b.pts-a.pts)}if(activeComp.mode==='Carrera'){let loser=participant(Number(byId('raceLoser').value));if(!loser)return alert('No hay participantes para eliminar.');activeComp.challenges.unshift(c);closeModal('challengeModal');eliminate(loser,'Último en desafío');return}else{let risks=[];document.querySelectorAll('.riskcheck:checked').forEach(ch=>{let p=participant(Number(ch.value));if(p&&p.status!=='Eliminado'){p.status='En riesgo';risks.push(p.name)}});c.bottom=risks.join(', ')||'Ninguno'}activeComp.challenges.unshift(c);closeModal('challengeModal');saveDB()}
+function addSpecialReto(){let txt=prompt('Descripción del reto y resultado:');if(txt?.trim()){activeComp.challenges.unshift({id:Date.now(),title:'Reto especial',type:'Reto',details:txt.trim()});saveDB()}}
+function deleteChallenge(id){if(confirm('¿Borrar este desafío?')){activeComp.challenges=activeComp.challenges.filter(c=>c.id!==id);saveDB()}}
+function clearVotes(){if(!activeComp.voteRound.length)return alert('No hay votos en la ronda.');if(!confirm('¿Borrar los votos de la ronda actual? El historial se conservará.'))return;activeComp.voteRound=[];saveDB()}
+function exportData(){let blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='fgh-life-copia.json';a.click();URL.revokeObjectURL(url)}
+byId('importFile').addEventListener('change',e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let obj=JSON.parse(r.result);if(!Array.isArray(obj.competitions))throw Error('');if(!confirm('Importar reemplazará los datos locales actuales. ¿Continuar?'))return;db=obj;db.currentUser ||= null;saveDB();switchComp(db.competitions[0]?.id);alert('Importación completada.')}catch{alert('Archivo inválido o incompatible.')}e.target.value=''};r.readAsText(f)});
+function renderContent(){let area=byId('content');if(!activeComp){byId('headerTitle').textContent='FGH LIFE';area.innerHTML=`<div class="card"><h2>Tu espacio de competencias</h2><p class="muted">Creá una competencia para empezar. Los datos se guardan en este dispositivo y navegador.</p><button style="margin-top:12px" onclick="openModal('newCompModal')">＋ Crear competencia</button></div><div class="notice">Esta versión es un prototipo local. Para perfiles compartidos, aprobación de actividades y sincronización entre usuarios, será necesario conectar una base de datos y autenticación (por ejemplo Supabase).</div>`;return}ensureComp(activeComp);byId('headerTitle').textContent=activeComp.name;
+let alive=activeComp.participants.filter(p=>p.status!=='Eliminado'),dead=activeComp.participants.filter(p=>p.status==='Eliminado').sort((a,b)=>(b.elimData?.rank||0)-(a.elimData?.rank||0));
+let plist='';if(activeComp.format==='Equipos'&&activeComp.teams.length){activeComp.teams.forEach(t=>{plist+=`<div class="team"><h4>${esc(t.name)}</h4>${alive.filter(p=>p.teamId===t.id).map(p=>participantHTML(p,alive)).join('')||'<p class="muted">Sin integrantes.</p>'}</div>`});let unassigned=alive.filter(p=>!activeComp.teams.some(t=>t.id===p.teamId));if(unassigned.length)plist+='<h4>Sin equipo</h4>'+unassigned.map(p=>participantHTML(p,alive)).join('')}else plist=alive.map(p=>participantHTML(p,alive)).join('');
+let leader=activeComp.leaders?`<div class="card" style="border-color:#513278"><h3>👑 Acción del líder</h3><div class="row"><select id="leaderSelect">${alive.filter(p=>p.status==='En riesgo').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')||'<option value="">No hay nominados</option>'}</select><button class="fit" onclick="leaderSave()">Salvar</button></div></div>`:'';
+let voteLog=activeComp.voteRound.map(v=>`<div class="logitem"><b>${esc(v.voter)}</b> → <b>${esc(v.target)}</b> <span class="muted">(${v.weight} voto${v.weight===2?'s':''})</span></div>`).join('');
+let challenges=activeComp.challenges.map(c=>`<div class="challenge"><button class="btn-icon btn-small" style="position:absolute;right:8px;top:8px" onclick="deleteChallenge(${c.id})">×</button><b>${esc(c.title)}</b> <span class="pill">${esc(c.type)}</span>${c.bottom?`<p style="color:var(--yellow)">⚠️ En riesgo: ${esc(c.bottom)}</p>`:''}${c.details?`<p class="muted">${esc(c.details)}</p>`:''}${c.tableData?.length?`<table class="table"><tr><th>Participante</th><th>Puntos</th></tr>${c.tableData.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.pts)}</td></tr>`).join('')}</table>`:''}</div>`).join('');
+let eliminated=dead.map(p=>`<div class="participant"><b class="eliminated pill">${p.elimData?.rank||'?'}º</b> ${esc(p.name)} <span class="muted">· ${esc(p.elimData?.votes??'')}</span></div>`).join('');
+area.innerHTML=`<div class="section-head"><div><h2>${esc(activeComp.name)}</h2><p class="muted">${esc(activeComp.mode)} · ${esc(activeComp.format)} · ${alive.length} activos / ${dead.length} eliminados · ${activeComp.finalists} finalistas</p></div><div class="row" style="flex:unset"><button class="btn-secondary btn-small" onclick="editComp()">Editar</button><button class="btn-danger btn-small" onclick="deleteCompetition(${activeComp.id})">Borrar</button></div></div>
+<div class="grid"><section class="card"><div class="section-head"><h2>👥 Participantes</h2>${activeComp.format==='Equipos'?'<button class="btn-secondary btn-small" onclick="openTeams()">Equipos</button>':''}</div><button class="wide" onclick="addParticipant()">＋ Agregar participante</button>${plist||'<div class="empty">No hay participantes.</div>'}</section>
+<section class="card"><h2>🗳️ Votación</h2>${activeComp.mode==='Carrera'?'<div class="notice">La votación está desactivada en modo Carrera.</div>':`<button class="btn-danger wide" onclick="autoEliminate()">Finalizar ronda y eliminar</button><button class="btn-secondary wide" style="margin-top:7px" onclick="clearVotes()">Vaciar ronda (guardar historial)</button>`}${leader}<label>Votos de la ronda actual (${activeComp.voteRound.length})</label><div class="log">${voteLog||'<p class="muted">Sin votos en esta ronda.</p>'}</div><label>Historial de votos y acciones</label><div class="log">${activeComp.votesLog.slice().reverse().map(v=>`<div class="logitem">${esc(v.type||'Voto')}: ${esc(v.voter||v.leader||'')} → ${esc(v.target||'')} ${v.weight?`(${v.weight})`:''}</div>`).join('')||'<p class="muted">Sin historial.</p>'}</div></section>
+<section class="card"><h2>🎯 Desafíos y retos</h2><button class="wide" onclick="openChallenge()">＋ Crear desafío</button>${activeComp.mode==='Estilo Lghej'?'<button class="wide btn-secondary" style="margin-top:7px" onclick="addSpecialReto()">＋ Reto especial</button>':''}${challenges||'<div class="empty">No hay desafíos.</div>'}</section>
+<section class="card"><h2>💀 Orden de eliminación</h2>${eliminated||'<div class="empty">Nadie eliminado aún.</div>'}</section></div>`}
+function participantHTML(p,alive){let badges=`<span class="pill ${p.status==='En riesgo'?'risk':'safe'}">${esc(p.status)}</span>`+(p.hasDoubleVote?'<span class="pill gold">X2</span>':'')+(p.isLeader?'<span class="pill leader">LÍDER</span>':'');let vote=activeComp.mode==='Carrera'?'':`<select class="vote-select" id="voteTarget${p.id}"><option value="">Votar a...</option>${alive.filter(x=>x.id!==p.id).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn-small" onclick="castVote(${p.id})">Votar</button>`;return `<div class="participant"><div class="participant-top"><span class="participant-name">${esc(p.name)}</span><span class="row" style="flex:unset">${badges}</span></div><div class="actions"><button class="btn-small btn-green" onclick="changeParticipant(${p.id},'status','A salvo')">🛡️</button><button class="btn-small" style="background:#9a771b" onclick="changeParticipant(${p.id},'status','En riesgo')">⚠️</button>${activeComp.mode==='Estilo Lghej'?`<button class="btn-small btn-secondary" onclick="changeParticipant(${p.id},'hasDoubleVote')">⭐ X2</button>`:''}${activeComp.leaders?`<button class="btn-small btn-secondary" onclick="changeParticipant(${p.id},'isLeader',true)">👑</button>`:''}<button class="btn-small btn-danger" onclick="manualEliminate(${p.id})">💀</button>${vote}</div></div>`}
 
