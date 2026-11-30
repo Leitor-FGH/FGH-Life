@@ -1,209 +1,39 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FGH life - Manager de Competencias</title>
-  <style>
-    :root {
-      --bg-dark: #0f1216;
-      --bg-card: #181e24;
-      --bg-sidebar: #13171c;
-      --accent: #ff6b00;
-      --text: #e6edf3;
-      --text-muted: #8b949e;
-      --border: #30363d;
-      --safe: #2ecc71;
-      --risk: #f1c40f;
-      --eliminated: #e74c3c;
-      --gold: #f39c12;
-      --leader: #9b59b6;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
-    body { background-color: var(--bg-dark); color: var(--text); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-
-    .app-container { display: flex; flex: 1; overflow: hidden; }
-    
-    #sidebar {
-      width: 280px; background-color: var(--bg-sidebar); border-right: 1px solid var(--border);
-      display: flex; flex-direction: column; padding: 15px; overflow-y: auto;
-    }
-    .brand { font-size: 1.5rem; font-weight: bold; color: var(--accent); margin-bottom: 20px; text-align: center; }
-    .menu-label { font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); margin: 15px 0 8px 0; font-weight: bold; }
-    .nav-list { list-style: none; margin-bottom: 10px; }
-    .nav-item { padding: 10px; border-radius: 6px; cursor: pointer; margin-bottom: 5px; transition: 0.2s; }
-    .nav-item:hover, .nav-item.active { background: var(--bg-card); border-left: 3px solid var(--accent); }
-
-    .btn-new { background: var(--accent); color: white; border: none; padding: 10px; border-radius: 6px; cursor: pointer; font-weight: bold; width: 100%; margin-bottom: 10px; }
-    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 8px; border-radius: 6px; cursor: pointer; width: 100%; margin-bottom: 5px; }
-    .btn-danger { background: var(--eliminated); color: white; border: none; padding: 8px; border-radius: 6px; cursor: pointer; width: 100%; font-weight: bold; }
-
-    #main-content { flex: 1; display: flex; flex-direction: column; overflow-y: auto; position: relative; }
-    header { background: var(--bg-card); padding: 15px 25px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
-    .content-area { padding: 25px; flex: 1; overflow-y: auto; }
-
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 20px; }
-    .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 20px; }
-    .card h3 { color: var(--accent); margin-bottom: 15px; font-size: 1.1rem; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
-    
-    input, select, textarea { width: 100%; padding: 10px; background: #0d1117; border: 1px solid var(--border); color: var(--text); border-radius: 6px; margin-bottom: 10px; }
-    button.action-btn { background: var(--accent); color: white; border: none; padding: 8px 15px; border-radius: 6px; cursor: pointer; font-weight: bold; }
-    button.small-icon { background: #30363d; color: white; border: none; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-size: 14px; margin-right: 4px; }
-    button.small-icon:hover { background: #4b535d; }
-    
-    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); display: none; justify-content: center; align-items: center; z-index: 1000; }
-    .modal { background: var(--bg-card); padding: 25px; border-radius: 12px; width: 90%; max-width: 600px; border: 1px solid var(--accent); max-height: 90vh; overflow-y: auto; }
-    .modal.active, .modal-overlay.active { display: flex; }
-
-    .badge { padding: 3px 8px; border-radius: 12px; font-size: 0.75rem; font-weight: bold; text-transform: uppercase; }
-    .badge-safe { background: var(--safe); color: black; }
-    .badge-risk { background: var(--risk); color: black; }
-    .badge-eliminated { background: var(--eliminated); color: white; }
-    .badge-gold { background: var(--gold); color: black; }
-    .badge-leader { background: var(--leader); color: white; }
-
-    .participant-row { background:#0d1117; padding:12px; margin-bottom:10px; border-radius:6px; border:1px solid var(--border); }
-    .participant-header { display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;}
-    .participant-actions { display:flex; flex-wrap: wrap; gap:5px; align-items: center;}
-    .vote-box { display: flex; gap: 5px; flex: 1; min-width: 150px; }
-    .vote-box select { margin-bottom: 0; padding: 5px; font-size: 0.85rem; }
-
-    .team-group { border: 1px dashed var(--border); padding: 10px; border-radius: 6px; margin-bottom: 15px; }
-    .team-title { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 10px; text-transform: uppercase; }
-
-    .challenge-card { background:#0d1117; padding:12px; margin-bottom:10px; border-radius:6px; border-left:3px solid var(--accent); position: relative;}
-    
-    table.points-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; }
-    table.points-table th, table.points-table td { border: 1px solid var(--border); padding: 6px; text-align: left; }
-    table.points-table th { background: #1a202c; color: var(--accent); }
-
-    .checkbox-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-    .checkbox-item { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
-    .checkbox-item input { width: auto; margin-bottom: 0; }
-
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FGH LIFE · FGH</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="app">
+<aside class="sidebar" id="sidebar">
+<div class="sidebar-head"><div class="brand">◈ FGH LIFE<small>FGH · COMPETENCIAS</small></div><button class="btn-icon hidden" id="closeSidebar" aria-label="Cerrar">×</button></div>
+<div id="userSidebar" class="muted">Sesión local</div>
+<button class="wide" onclick="openModal('newCompModal')">＋ Crear competencia</button>
+<button class="btn-secondary wide" onclick="exportData()">Exportar copia JSON</button>
+<label class="btn-secondary wide" style="text-align:center;cursor:pointer">Importar copia JSON<input type="file" id="importFile" accept=".json" class="hidden"></label>
+<div class="nav-title">Competencias</div><ul class="comp-list" id="compList"></ul>
+<div class="user-block"><div id="userDisplay">Invitado</div><button class="btn-secondary wide" style="margin-top:8px" onclick="logout()">Cambiar usuario</button></div>
+</aside>
+<main class="main">
+<header class="topbar"><div class="row" style="flex:unset"><button class="btn-icon" id="menuBtn">☰</button><h1 id="headerTitle">FGH LIFE</h1></div><span class="muted" id="saveStatus">Guardado localmente</span></header>
+<div class="content" id="content"></div>
+</main>
+</div>
 
-  <!-- MODAL DE LOGIN -->
-  <div class="modal-overlay" id="login-modal">
-    <div class="modal" style="flex-direction: column;">
-      <h2 style="color: var(--accent); margin-bottom: 15px; text-align: center;">Bienvenido a FGH life</h2>
-      <input type="text" id="login-username" placeholder="Tu usuario...">
-      <button class="action-btn" onclick="login()" style="width: 100%;">Siguiente</button>
-    </div>
-  </div>
+<!-- Login -->
+<div class="overlay" id="loginModal"><div class="modal"><h2>Bienvenido a FGH LIFE</h2><div class="notice">Esta versión guarda los datos en este navegador. El nombre de usuario no es una cuenta real ni sincroniza entre dispositivos.</div><label>Nombre de usuario</label><input id="loginName" maxlength="40" placeholder="Tu nombre o alias"><button class="wide" onclick="login()">Entrar</button></div></div>
+<!-- Nueva competencia -->
+<div class="overlay" id="newCompModal"><div class="modal"><h2>Crear competencia</h2><label>Nombre</label><input id="newName" maxlength="80" placeholder="Nombre de la competencia"><label>Modo</label><select id="newMode"><option>Normal</option><option>Carrera</option><option>Estilo GH</option><option>Estilo Lghej</option></select><label>Formato</label><select id="newFormat"><option>Solitario</option><option>Duos</option><option>Equipos</option></select><label>Finalistas</label><select id="newFinalists"><option>2</option><option selected>3</option><option>4</option><option>5</option></select><label>¿Liderazgo?</label><select id="newLeaders"><option value="false">No</option><option value="true">Sí</option></select><div class="modal-actions"><button onclick="createCompetition()">Crear</button><button class="btn-secondary" onclick="closeModal('newCompModal')">Cancelar</button></div></div></div>
+<!-- Equipos -->
+<div class="overlay" id="teamsModal"><div class="modal"><h2>Configurar equipos</h2><label>Cantidad de equipos (2–10)</label><input id="teamCount" type="number" min="2" max="10" value="2"><button class="btn-secondary wide" onclick="makeTeamFields()">Definir nombres</button><div id="teamFields"></div><div class="modal-actions"><button id="saveTeamsBtn" onclick="saveTeams()">Guardar</button><button class="btn-secondary" onclick="closeModal('teamsModal')">Cerrar</button></div></div></div>
+<!-- Desafío -->
+<div class="overlay" id="challengeModal"><div class="modal"><h2>Crear desafío</h2><label>Título</label><input id="challengeTitle" maxlength="100" placeholder="Título del desafío"><label>Tipo</label><select id="challengeType" onchange="challengeTypeChanged()"><option>Normal</option><option>Partes</option><option>Tabla</option></select><div id="challengeDynamic"></div><div id="challengeRiskArea"><label>Marcar participantes en riesgo</label><div id="riskChecks" class="checkgrid"></div></div><div id="raceArea" class="hidden"><label>Participante que pierde (eliminación directa)</label><select id="raceLoser"></select></div><div class="modal-actions"><button onclick="saveChallenge()">Guardar</button><button class="btn-secondary" onclick="closeModal('challengeModal')">Cancelar</button></div></div></div>
+<!-- editar competencia -->
+<div class="overlay" id="editCompModal"><div class="modal"><h2>Editar competencia</h2><label>Nombre</label><input id="editCompName"><div class="modal-actions"><button onclick="saveCompEdit()">Guardar</button><button class="btn-secondary" onclick="closeModal('editCompModal')">Cancelar</button></div></div></div>
 
-  <!-- MODAL NUEVA COMPETENCIA -->
-  <div class="modal-overlay" id="new-comp-modal">
-    <div class="modal" style="flex-direction: column;">
-      <h2 style="color: var(--accent); margin-bottom: 15px;">Nueva Competencia</h2>
-      <input type="text" id="nc-name" placeholder="Nombre de la competencia">
-      
-      <label class="menu-label">Modo de Juego</label>
-      <select id="nc-mode">
-        <option value="Normal">Normal (Desafío, voto, eliminación)</option>
-        <option value="Carrera">Carrera (Último en desafío es eliminado automáticamente)</option>
-        <option value="Estilo GH">Estilo GH (Nominación 2 y 1 voto)</option>
-        <option value="Estilo Lghej">Estilo Lghej (Desafíos y Retos extra)</option>
-      </select>
-
-      <label class="menu-label">Formato</label>
-      <select id="nc-format">
-        <option value="Solitario">Solitario</option>
-        <option value="Duos">Dúos</option>
-        <option value="Equipos">Equipos</option>
-      </select>
-
-      <label class="menu-label">Cantidad de Finalistas</label>
-      <select id="nc-finalists">
-        <option value="2">2 Finalistas</option>
-        <option value="3" selected>3 Finalistas</option>
-        <option value="4">4 Finalistas</option>
-      </select>
-
-      <label class="menu-label">¿Líderes habilitados?</label>
-      <select id="nc-leaders">
-        <option value="No">No hay líderes</option>
-        <option value="Si">Sí (Salvan a alguien del riesgo)</option>
-      </select>
-
-      <div style="display: flex; gap: 10px; margin-top: 15px;">
-        <button class="action-btn" onclick="saveNewCompetition()" style="flex: 1;">Crear</button>
-        <button class="btn-outline" onclick="closeModal('new-comp-modal')" style="flex: 1;">Cancelar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL GESTIÓN EQUIPOS -->
-  <div class="modal-overlay" id="team-modal">
-    <div class="modal" style="flex-direction: column;">
-      <h2 style="color: var(--accent); margin-bottom: 15px;">Gestionar Equipos</h2>
-      <label class="menu-label">¿Cuántos equipos habrá?</label>
-      <input type="number" id="team-count" min="2" max="10" value="2">
-      <div id="team-names-container" style="margin-bottom: 10px;"></div>
-      <button class="btn-outline" onclick="generateTeamInputs()">Definir Nombres</button>
-      <button class="action-btn" onclick="saveTeams()" style="width:100%; margin-top:10px; display:none;" id="btn-save-teams">Guardar Equipos</button>
-      <button class="btn-outline" onclick="closeModal('team-modal')" style="margin-top:10px;">Cerrar</button>
-    </div>
-  </div>
-
-  <!-- MODAL CREADOR DE DESAFÍOS -->
-  <div class="modal-overlay" id="challenge-modal">
-    <div class="modal" style="flex-direction: column; max-width: 700px;">
-      <h2 style="color: var(--accent); margin-bottom: 15px;">Nuevo Desafío</h2>
-      
-      <label class="menu-label">Título del Desafío</label>
-      <input type="text" id="chal-title" placeholder="Ej: La caja misteriosa">
-      
-      <label class="menu-label">Tipo de Desafío</label>
-      <select id="chal-type" onchange="updateChallengeForm()">
-        <option value="Normal">Normal</option>
-        <option value="Partes">Por Partes (Fases)</option>
-        <option value="Tabla">Tabla de Posiciones (Puntos)</option>
-      </select>
-
-      <div id="chal-dynamic-area" style="background:#0d1117; padding:10px; border-radius:6px; margin-bottom:15px; border:1px solid var(--border);">
-        <!-- Área dinámica (inputs de tabla o partes) -->
-      </div>
-
-      <div id="chal-carrera-area" style="display:none; background:#2c0b0e; padding:10px; border-radius:6px; margin-bottom:15px; border:1px solid var(--eliminated);">
-        <label class="menu-label" style="color:var(--eliminated)">ELIMINACIÓN AUTOMÁTICA (MODO CARRERA)</label>
-        <p style="font-size:0.8rem; margin-bottom:5px;">El participante seleccionado será eliminado por llegar último.</p>
-        <select id="chal-loser-select"></select>
-      </div>
-
-      <div id="chal-danger-area">
-        <label class="menu-label">Marcar Participantes "En Peligro"</label>
-        <div class="checkbox-grid" id="chal-checkboxes"></div>
-      </div>
-
-      <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button class="action-btn" onclick="saveChallenge()" style="flex: 1;">Guardar Desafío</button>
-        <button class="btn-outline" onclick="closeModal('challenge-modal')" style="flex: 1;">Cancelar</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="app-container">
-    <div id="sidebar">
-      <div class="brand">🔥 FGH life</div>
-      <div style="font-size: 0.85rem; margin-bottom: 15px; color: var(--text-muted); text-align: center;">
-        👤 <span id="current-user-display">Invitado</span>
-      </div>
-      <button class="btn-new" onclick="document.getElementById('new-comp-modal').classList.add('active')">+ Crear Competencia</button>
-      <label class="menu-label">Mis Competencias</label>
-      <ul class="nav-list" id="comp-list"></ul>
-    </div>
-
-    <div id="main-content">
-      <header>
-        <h2 id="header-title">FGH life</h2>
-      </header>
-      <div class="content-area" id="dynamic-content"></div>
-    </div>
-  </div>
-
+<script src="script.js"></script>
 </body>
 </html>
